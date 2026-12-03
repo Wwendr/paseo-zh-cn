@@ -141,10 +141,20 @@ export function startNativeTranslator(): () => void {
     function (this: any, type: any, props: any, ...rest: any[]) {
       return orig.call(this, type, fix(type, props), ...rest);
     };
-  patch(runtime, "jsx", jsxWrap);
-  patch(runtime, "jsxs", jsxWrap);
-  patch(runtime, "jsxDEV", jsxWrap);
-  patch(React, "createElement", (orig: any) =>
+  // App 交给插件的可能是「复印件」（打包工具的兼容包装），原件挂在 .default 上；两份都改
+  const targets = (mod: any, key: string): any[] => {
+    const out: any[] = [];
+    for (const m of [mod, mod?.default]) {
+      if (m && typeof m === "object" && typeof m[key] === "function" && !out.includes(m)) out.push(m);
+    }
+    return out;
+  };
+  for (const rt of targets(runtime, "jsx")) {
+    patch(rt, "jsx", jsxWrap);
+    patch(rt, "jsxs", jsxWrap);
+    patch(rt, "jsxDEV", jsxWrap);
+  }
+  for (const r of targets(React, "createElement")) patch(r, "createElement", (orig: any) =>
     function (this: any, type: any, props: any, ...rest: any[]) {
       // createElement 的文字子节点在后面的参数里
       if (!stopped && type === TextComp && rest.length > 0 && !(props && props.children !== undefined)) {
