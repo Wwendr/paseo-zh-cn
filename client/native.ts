@@ -68,6 +68,11 @@ export function startNativeTranslator(): () => void {
   let stopped = false;
 
   const tr = (s: string): string | null => {
+    // 临时排查：把 Ultracode 显示成状态
+    if (s === "Ultracode") {
+      const d = nativeDiag;
+      return `Ultracode [试探${d.probes} 树${d.fiberFound ? "有" : "无"} 语言${d.i18nFound ? "有" : "无"} 重画${d.refreshedAt || "无"} 译${d.translated} ${d.patched.join(",")} ${d.lastError}]`;
+    }
     const hit0 = cache.get(s);
     if (hit0 !== undefined) return hit0;
     const allowTemplates = s.length <= TEMPLATE_MAX && !s.includes("\n");
