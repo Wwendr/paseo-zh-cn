@@ -28,6 +28,7 @@ export const nativeDiag = {
   i18nFound: false,
   refreshedAt: "",
   lastError: "",
+  seen: "",
 };
 let refreshFromHook: ((inst: any) => boolean) | null = null;
 /** 用某个界面元素的 ref 让整个界面重画一次。返回是否成功找到多语言对象。 */
@@ -71,7 +72,7 @@ export function startNativeTranslator(): () => void {
     // 临时排查：把 Ultracode 显示成状态
     if (s === "Ultracode") {
       const d = nativeDiag;
-      return `Ultracode [试探${d.probes} 树${d.fiberFound ? "有" : "无"} 语言${d.i18nFound ? "有" : "无"} 重画${d.refreshedAt || "无"} 译${d.translated} ${d.patched.join(",")} ${d.lastError}]`;
+      return `Ultracode [试探${d.probes} 树${d.fiberFound ? "有" : "无"} 语言${d.i18nFound ? "有" : "无"} 重画${d.refreshedAt || "无"} 译${d.translated} 见${d.seen || "无"} ${d.lastError}]`;
     }
     const hit0 = cache.get(s);
     if (hit0 !== undefined) return hit0;
@@ -95,6 +96,20 @@ export function startNativeTranslator(): () => void {
 
   const fixText = (props: any): any => {
     const children = props.children;
+    try {
+      const flat = typeof children === "string" ? children : Array.isArray(children) ? children.map((c: any) => (typeof c === "string" || typeof c === "number" ? String(c) : `<${typeof c}>`)).join("|") : `<${typeof children}>`;
+      if (/Workspaces/.test(flat)) {
+        let ff = "";
+        try {
+          ff = String(RN.StyleSheet?.flatten?.(props.style)?.fontFamily ?? "");
+        } catch {
+          ff = "?";
+        }
+        nativeDiag.seen = `${JSON.stringify(flat)} sel=${String(props.selectable)} font=${ff}`;
+      }
+    } catch {
+      // 忽略
+    }
     if (children == null || props.selectable === true) return props;
     if (typeof children === "string") {
       const out = tr(children);
