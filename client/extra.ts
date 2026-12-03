@@ -17,3 +17,15 @@ export const EXTRA_EXACT: ReadonlyArray<readonly [string, string]> = [
 export const EXTRA_TEMPLATES: ReadonlyArray<readonly [string, string]> = [
   ["Weekly · {{name}}", "每周 · {{name}}"],
 ];
+
+// Codex 输入栏的桌面悬浮提示和说明由客户端及守护进程生成。
+export const WEB_EXACT: ReadonlyArray<readonly [string, string]> = [
+  ["Toggle plan mode", "切换计划模式"],
+  ["Switch Codex into planning-only collaboration mode", "让 Codex 切换到仅制定计划的模式"],
+  ["Select speed", "选择速度"],
+  ["Choose processing speed. Faster tiers increase usage.", "选择处理速度。速度越快，用量越高。"],
+  ["Speed: Normal", "速度：普通档"],
+  ["Speed: Fast", "速度：快速档"],
+  ["Speed: Ultrafast", "速度：极速档"],
+  ["Speed: Flex", "速度：灵活档"],
+];
