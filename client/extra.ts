@@ -2,6 +2,8 @@
 // 主要是 Paseo 安装包语言包里没有、但界面上会出现的英文，比如额度插件显示的文字。
 export const EXTRA_EXACT: ReadonlyArray<readonly [string, string]> = [
   ["Extra usage", "额外用量"],
+  // 手机 App 自带中文里漏翻的
+  ["新建 workspace", "新建工作区"],
 ];
 export const EXTRA_TEMPLATES: ReadonlyArray<readonly [string, string]> = [
   ["Weekly · {{name}}", "每周 · {{name}}"],
