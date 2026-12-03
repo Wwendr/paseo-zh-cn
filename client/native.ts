@@ -1,0 +1,186 @@
+import { EXACT, TEMPLATES } from "./dictionary";
+import { createTranslator } from "./translate";
+
+// 手机 App（iOS / Android）用：手机上没有网页元素可改，所以在 App 画界面那一步拦一下——
+// 凡是要画成「文字」(Text) 的英文，和对照表一字不差就换成中文；输入框只换占位提示。
+// 做法：App 和插件共用同一份 react/jsx-runtime，把它的 jsx / jsxs 包一层。
+// 铁律：出错就原样放行；停用时把原来的函数还回去。
+// 手机上分不清哪块是 AI 回复，所以：可选中的文字（AI 回复、消息一般可选中）不碰、等宽字体不碰、
+// 带变量的句式只用在短的单行文字上。
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+declare const require: (id: string) => any;
+
+const MONO_FONT = /mono|consol|courier|menlo|monaco|code\b/i;
+const TEMPLATE_MAX = 60;
+const CACHE_MAX = 5000;
+const MAX_ERRORS = 20;
+const GLOBAL_KEY = "__paseoZhCnNative";
+
+interface Running {
+  count: number;
+  stop: () => void;
+}
+
+export function startNativeTranslator(): () => void {
+  const g = globalThis as any;
+  const existing: Running | undefined = g[GLOBAL_KEY];
+  if (existing) {
+    existing.count++;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      existing.count--;
+      if (existing.count <= 0) existing.stop();
+    };
+  }
+
+  const RN = require("react-native");
+  const runtime = require("react/jsx-runtime");
+  const React = require("react");
+  const TextComp = RN?.Text;
+  const TextInputComp = RN?.TextInput;
+  if (!runtime || !TextComp) return () => {};
+
+  const translator = createTranslator(EXACT, TEMPLATES);
+  const cache = new Map<string, string | null>();
+  let errors = 0;
+  let stopped = false;
+
+  const tr = (s: string): string | null => {
+    const hit0 = cache.get(s);
+    if (hit0 !== undefined) return hit0;
+    const allowTemplates = s.length <= TEMPLATE_MAX && !s.includes("\n");
+    const hit = translator.translate(s, allowTemplates);
+    const out = hit ? hit.text : null;
+    if (cache.size >= CACHE_MAX) cache.clear();
+    cache.set(s, out);
+    return out;
+  };
+
+  const isMono = (style: any): boolean => {
+    try {
+      const flat = RN.StyleSheet?.flatten?.(style);
+      return !!flat && typeof flat.fontFamily === "string" && MONO_FONT.test(flat.fontFamily);
+    } catch {
+      return false;
+    }
+  };
+
+  const fixText = (props: any): any => {
+    const children = props.children;
+    if (children == null || props.selectable === true) return props;
+    if (typeof children === "string") {
+      const out = tr(children);
+      if (out === null || isMono(props.style)) return props;
+      return { ...props, children: out };
+    }
+    if (Array.isArray(children) && children.length > 0) {
+      // 全是文字/数字（比如 {n} + " agents"）：拼起来整句对照
+      if (children.every((c) => typeof c === "string" || typeof c === "number")) {
+        const out = tr(children.join(""));
+        if (out === null || isMono(props.style)) return props;
+        return { ...props, children: out };
+      }
+      // 混着别的东西：只换单独一段的文字
+      let changed = false;
+      const next = children.map((c) => {
+        if (typeof c !== "string") return c;
+        const out = tr(c);
+        if (out === null) return c;
+        changed = true;
+        return out;
+      });
+      if (!changed || isMono(props.style)) return props;
+      return { ...props, children: next };
+    }
+    return props;
+  };
+
+  const fixInput = (props: any): any => {
+    const p = props.placeholder;
+    if (typeof p !== "string") return props;
+    const out = tr(p);
+    return out === null ? props : { ...props, placeholder: out };
+  };
+
+  const fix = (type: any, props: any): any => {
+    if (stopped || !props || typeof props !== "object") return props;
+    if (type !== TextComp && type !== TextInputComp) return props;
+    try {
+      return type === TextComp ? fixText(props) : fixInput(props);
+    } catch (error) {
+      errors++;
+      if (errors >= MAX_ERRORS) {
+        try {
+          g.console?.warn?.("[界面汉化] 出错太多，已停止", error);
+        } catch {
+          // 忽略
+        }
+        stop();
+      }
+      return props;
+    }
+  };
+
+  const patched: Array<[any, string, any]> = [];
+  const patch = (obj: any, name: string, wrapFor: (orig: any) => any) => {
+    try {
+      const orig = obj?.[name];
+      if (typeof orig !== "function") return;
+      const wrapped = wrapFor(orig);
+      obj[name] = wrapped;
+      if (obj[name] === wrapped) patched.push([obj, name, orig]);
+    } catch {
+      // 只读的就算了
+    }
+  };
+
+  const jsxWrap = (orig: any) =>
+    function (this: any, type: any, props: any, ...rest: any[]) {
+      return orig.call(this, type, fix(type, props), ...rest);
+    };
+  patch(runtime, "jsx", jsxWrap);
+  patch(runtime, "jsxs", jsxWrap);
+  patch(runtime, "jsxDEV", jsxWrap);
+  patch(React, "createElement", (orig: any) =>
+    function (this: any, type: any, props: any, ...rest: any[]) {
+      // createElement 的文字子节点在后面的参数里
+      if (!stopped && type === TextComp && rest.length > 0 && !(props && props.children !== undefined)) {
+        const merged = fix(type, { ...(props ?? {}), children: rest.length === 1 ? rest[0] : rest });
+        if (merged !== null && typeof merged === "object" && merged.children !== (rest.length === 1 ? rest[0] : rest)) {
+          return orig.call(this, type, merged);
+        }
+        return orig.call(this, type, props, ...rest);
+      }
+      return orig.call(this, type, fix(type, props), ...rest);
+    },
+  );
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    for (const [obj, name, orig] of patched) {
+      try {
+        obj[name] = orig;
+      } catch {
+        // 忽略
+      }
+    }
+    patched.length = 0;
+    cache.clear();
+    if (g[GLOBAL_KEY] === running) delete g[GLOBAL_KEY];
+  }
+
+  const running: Running = { count: 1, stop };
+  g[GLOBAL_KEY] = running;
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    running.count--;
+    if (running.count <= 0) stop();
+  };
+}
