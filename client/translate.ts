@@ -1,4 +1,5 @@
 // 纯文字对照逻辑：不碰界面、不碰文件，方便单独测试。
+import { SKILL_PREFIXES } from "./skills";
 // 只做「整段完全一致」的替换；带 {{变量}} 的句式按固定文字匹配，变量部分原样搬过去。
 
 export type Pair = readonly [string, string];
@@ -148,6 +149,11 @@ export function createTranslator(exact: ReadonlyArray<Pair>, templates: Readonly
     templateCount,
     translate(text, allowTemplates) {
       if (!text || !LATIN.test(text)) return null;
+      // 技能说明：按开头认，整段换成中文
+      if (text.length > 30 && text.length <= 4000) {
+        const head = text.trimStart();
+        for (const [k, v] of SKILL_PREFIXES) if (head.startsWith(k)) return { text: v, viaTemplate: false };
+      }
       if (text.length > MAX_LEN) {
         // 太长的一般是内容；只有 Claude 权限提示这种固定句式例外
         if (text.length > 4000) return null;
