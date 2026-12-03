@@ -7,6 +7,10 @@ export const EXTRA_EXACT: ReadonlyArray<readonly [string, string]> = [
   ["Write", "写文件"],
   ["MultiEdit", "批量改文件"],
   ["Bash", "运行命令"],
+  // 上下文窗口弹窗里的用量行
+  ["Tokens", "Token 用量"],
+  ["Cache (last turn)", "缓存命中（上一轮）"],
+  ["Cost", "费用"],
   // 手机 App 自带中文里漏翻的
   ["新建 workspace", "新建工作区"],
 ];
