@@ -106,11 +106,57 @@ export function startNativeTranslator(): () => void {
     return out === null ? props : { ...props, placeholder: out };
   };
 
+  // 插件加载前已经画好的界面被缓存着，不会自己重画，英文会一直留着。
+  // 办法：借一个文字的 ref 找到界面树，往上找到 Paseo 的多语言对象（i18n），
+  // 发一次「语言已切换」通知（语言不变），让所有界面重画一遍。只做一次。
+  let refreshed = false;
+  let probes = 0;
+  const findFiber = (inst: any): any => {
+    if (!inst || typeof inst !== "object") return null;
+    const direct = inst.__internalInstanceHandle ?? inst._internalInstanceHandle ?? inst._internalFiberInstanceHandleDEV;
+    if (direct && typeof direct === "object" && "return" in direct) return direct;
+    for (const sym of Object.getOwnPropertySymbols(inst)) {
+      const v = inst[sym];
+      if (v && typeof v === "object" && "return" in v && "tag" in v) return v;
+    }
+    return null;
+  };
+  const onProbe = (inst: any) => {
+    if (refreshed || stopped || !inst) return;
+    try {
+      let f = findFiber(inst);
+      let depth = 0;
+      while (f && depth < 5000) {
+        const i18n = f.memoizedProps?.i18n;
+        if (i18n && typeof i18n.emit === "function" && typeof i18n.language === "string") {
+          refreshed = true;
+          g.setTimeout(() => {
+            try {
+              if (!stopped) i18n.emit("languageChanged", i18n.language);
+            } catch {
+              // 忽略
+            }
+          }, 0);
+          return;
+        }
+        f = f.return;
+        depth++;
+      }
+    } catch {
+      // 找不到就算了
+    }
+  };
+  const probe = (props: any): any => {
+    if (refreshed || probes >= 50 || props.ref != null) return props;
+    probes++;
+    return { ...props, ref: onProbe };
+  };
+
   const fix = (type: any, props: any): any => {
     if (stopped || !props || typeof props !== "object") return props;
     if (type !== TextComp && type !== TextInputComp) return props;
     try {
-      return type === TextComp ? fixText(props) : fixInput(props);
+      return type === TextComp ? probe(fixText(props)) : fixInput(props);
     } catch (error) {
       errors++;
       if (errors >= MAX_ERRORS) {
