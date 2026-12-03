@@ -181,10 +181,19 @@ export function startNativeTranslator(): () => void {
   };
   refreshFromHook = (inst: any) => tryRefresh(inst, true);
   const probe = (props: any): any => {
-    if (refreshed || probes >= 50 || props.ref != null) return props;
+    if (refreshed || probes >= 50) return props;
+    const orig = props.ref;
+    // App 自己的 ref 只认函数或 { current } 两种；别的形式不碰
+    if (orig != null && typeof orig !== "function" && !(typeof orig === "object" && "current" in orig)) return props;
     probes++;
     nativeDiag.probes = probes;
-    return { ...props, ref: onProbe };
+    const chained = (inst: any) => {
+      onProbe(inst);
+      if (typeof orig === "function") return orig(inst);
+      if (orig) orig.current = inst;
+      return undefined;
+    };
+    return { ...props, ref: chained };
   };
 
   const fix = (type: any, props: any): any => {
