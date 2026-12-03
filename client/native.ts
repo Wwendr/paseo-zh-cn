@@ -18,6 +18,23 @@ const CACHE_MAX = 5000;
 const MAX_ERRORS = 20;
 const GLOBAL_KEY = "__paseoZhCnNative";
 
+// 状态记录：给「设置 → 界面汉化」页面看，方便排查手机上有没有生效
+export const nativeDiag = {
+  started: false,
+  patched: [] as string[],
+  translated: 0,
+  probes: 0,
+  fiberFound: false,
+  i18nFound: false,
+  refreshedAt: "",
+  lastError: "",
+};
+let refreshFromHook: ((inst: any) => boolean) | null = null;
+/** 用某个界面元素的 ref 让整个界面重画一次。返回是否成功找到多语言对象。 */
+export function refreshFrom(inst: any): boolean {
+  return refreshFromHook ? refreshFromHook(inst) : false;
+}
+
 interface Running {
   count: number;
   stop: () => void;
@@ -44,6 +61,7 @@ export function startNativeTranslator(): () => void {
   const TextInputComp = RN?.TextInput;
   if (!runtime || !TextComp) return () => {};
 
+  nativeDiag.started = true;
   const translator = createTranslator([...EXACT, ...EXTRA_EXACT], [...TEMPLATES, ...EXTRA_TEMPLATES]);
   const cache = new Map<string, string | null>();
   let errors = 0;
@@ -55,6 +73,7 @@ export function startNativeTranslator(): () => void {
     const allowTemplates = s.length <= TEMPLATE_MAX && !s.includes("\n");
     const hit = translator.translate(s, allowTemplates);
     const out = hit ? hit.text : null;
+    if (out !== null) nativeDiag.translated++;
     if (cache.size >= CACHE_MAX) cache.clear();
     cache.set(s, out);
     return out;
@@ -121,34 +140,45 @@ export function startNativeTranslator(): () => void {
     }
     return null;
   };
-  const onProbe = (inst: any) => {
-    if (refreshed || stopped || !inst) return;
+  const tryRefresh = (inst: any, force: boolean): boolean => {
+    if ((!force && refreshed) || stopped || !inst) return false;
     try {
       let f = findFiber(inst);
+      if (f) nativeDiag.fiberFound = true;
       let depth = 0;
       while (f && depth < 5000) {
-        const i18n = f.memoizedProps?.i18n;
+        const i18n = f.memoizedProps?.i18n ?? f.memoizedProps?.value?.i18n;
         if (i18n && typeof i18n.emit === "function" && typeof i18n.language === "string") {
           refreshed = true;
+          nativeDiag.i18nFound = true;
           g.setTimeout(() => {
             try {
-              if (!stopped) i18n.emit("languageChanged", i18n.language);
-            } catch {
-              // 忽略
+              if (!stopped) {
+                i18n.emit("languageChanged", i18n.language);
+                nativeDiag.refreshedAt = new Date().toLocaleTimeString();
+              }
+            } catch (error) {
+              nativeDiag.lastError = String(error);
             }
           }, 0);
-          return;
+          return true;
         }
         f = f.return;
         depth++;
       }
-    } catch {
-      // 找不到就算了
+    } catch (error) {
+      nativeDiag.lastError = String(error);
     }
+    return false;
   };
+  const onProbe = (inst: any) => {
+    tryRefresh(inst, false);
+  };
+  refreshFromHook = (inst: any) => tryRefresh(inst, true);
   const probe = (props: any): any => {
     if (refreshed || probes >= 50 || props.ref != null) return props;
     probes++;
+    nativeDiag.probes = probes;
     return { ...props, ref: onProbe };
   };
 
@@ -178,7 +208,10 @@ export function startNativeTranslator(): () => void {
       if (typeof orig !== "function") return;
       const wrapped = wrapFor(orig);
       obj[name] = wrapped;
-      if (obj[name] === wrapped) patched.push([obj, name, orig]);
+      if (obj[name] === wrapped) {
+        patched.push([obj, name, orig]);
+        nativeDiag.patched.push(name);
+      }
     } catch {
       // 只读的就算了
     }
@@ -218,6 +251,7 @@ export function startNativeTranslator(): () => void {
   function stop() {
     if (stopped) return;
     stopped = true;
+    refreshFromHook = null;
     for (const [obj, name, orig] of patched) {
       try {
         obj[name] = orig;
