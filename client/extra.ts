@@ -3,6 +3,10 @@
 export const EXTRA_EXACT: ReadonlyArray<readonly [string, string]> = [
   ["Extra usage", "额外用量"],
   ["Ultracode", "Ultracode（大任务自动规划）"],
+  // Claude 工具名（权限确认卡片的标题）
+  ["Write", "写文件"],
+  ["MultiEdit", "批量改文件"],
+  ["Bash", "运行命令"],
   // 手机 App 自带中文里漏翻的
   ["新建 workspace", "新建工作区"],
 ];

@@ -29,11 +29,44 @@ const MAX_LEN = 600;
 // Paseo 代码里拼出来的时间（不走语言包）：「5m ago」「Dec 2」。只认整段完全是这种格式的
 const UNIT: Record<string, string> = { s: "秒前", m: "分钟前", h: "小时前", d: "天前", w: "周前", mo: "个月前", y: "年前" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const RULES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => string]> = [
+const RULES: Array<readonly [RegExp, (m: RegExpExecArray) => string]> = [
   [/^(\d+)\s?(s|m|h|d|w|mo|y) ago$/, (m) => `${m[1]} ${UNIT[m[2]]}`],
   [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})$/, (m) => `${MONTHS.indexOf(m[1]) + 1}月${m[2]}日`],
   [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2}), (\d{4})$/, (m) => `${m[3]}年${MONTHS.indexOf(m[1]) + 1}月${m[2]}日`],
 ];
+// 用时：「4m 31s」「1h 2m」「14s」→ 中文；Paseo 自带中文「工作了 14s」里的用时也换掉
+function durationZh(d: string): string | null {
+  const m = /^(?:(\d+)h)?\s?(?:(\d+)m)?\s?(?:(\d+)s)?$/.exec(d.trim());
+  if (!m || (!m[1] && !m[2] && !m[3])) return null;
+  return `${m[1] ? `${m[1]}小时` : ""}${m[2] ? `${m[2]}分` : ""}${m[3] ? `${m[3]}秒` : ""}`;
+}
+RULES.push(
+  [/^(\d+h\s?\d+m|\d+m\s?\d+s|\d+h|\d+s)$/, (m) => durationZh(m[1]) ?? m[1]],
+  [/^工作了 (\S+(?: \S+)?)$/, (m) => `工作了 ${durationZh(m[1]) ?? m[1]}`],
+);
+
+// Claude Code 的权限提示：整句换成说人话的中文，路径原样保留。只认这几种固定句式。
+const SENTENCE_HINT = /Claude requested permissions|resolves through a symlink|outside the allowed working directories/;
+const NET_REASON = /, which (?:appears to be a UNC (?:path|pattern)|is under [^.]*?|contains a suspicious Windows path pattern)[^.]*\./;
+const SENTENCES: ReadonlyArray<readonly [RegExp, (...g: string[]) => string]> = [
+  [/Claude requested permissions to edit (.+?) which is a sensitive file\./g, (_, p) => `Claude 想修改 ${p}。这是受保护的位置（Claude 自己的设置或记忆文件夹之类），所以每次都要你点头。`],
+  [/Claude requested permissions to write to (.+?), but you haven't granted it yet\./g, (_, p) => `Claude 想写入 ${p}，你之前没允许过，所以先问你。`],
+  [/Claude requested permissions to read from (.+?), but you haven't granted it yet\./g, (_, p) => `Claude 想读取 ${p}，你之前没允许过，所以先问你。`],
+  [/Claude requested permissions to use (.+?), but you haven't granted it yet\./g, (_, t) => `Claude 想使用「${t}」这个工具，你之前没允许过，所以先问你。`],
+  [/Claude requested permissions to (\w+) (.+?), but you haven't granted it yet\./g, (_, a, p) => `Claude 想对 ${p} 做「${a}」操作，你之前没允许过，所以先问你。`],
+  [new RegExp(`Claude requested permissions to (?:read from|write to|glob) (.+?)${NET_REASON.source}`, "g"), (_, p) => `Claude 想访问 ${p}。这个路径可能会连到网络或远程位置，需要你手动确认。`],
+  [/(^|[.。]\s*)([^。]+?) resolves through a symlink to (.+?), which is outside the allowed working directories\.?/g, (_, lead, a, b) => `${lead}（补充：${a} 其实是个"快捷方式"，真正指向 ${b}，那里不在 Claude 能随便改的文件夹范围内。）`],
+  [/(^|[.。]\s*)([^。]+?) resolves through a symlink to (\S+)/g, (_, lead, a, b) => `${lead}${a} 其实是个"快捷方式"，真正指向 ${b}`],
+  [/\[\+(\d+) chars\]/g, (_, n) => `[省略 ${n} 个字]`],
+  [/, which is outside the allowed working directories\.?/g, () => `，这里不在 Claude 能随便改的文件夹范围内。`],
+];
+function translateSentences(t: string): string | null {
+  if (!SENTENCE_HINT.test(t)) return null;
+  let out = t;
+  for (const [re, fn] of SENTENCES) out = out.replace(re, fn as (...a: string[]) => string);
+  return out === t ? null : out;
+}
+
 const PLACEHOLDER = /\{\{\s*([^}]+?)\s*\}\}/g;
 const LATIN = /[A-Za-z]/;
 
@@ -114,10 +147,16 @@ export function createTranslator(exact: ReadonlyArray<Pair>, templates: Readonly
     exactCount: map.size,
     templateCount,
     translate(text, allowTemplates) {
-      if (!text || text.length > MAX_LEN || !LATIN.test(text)) return null;
+      if (!text || !LATIN.test(text)) return null;
+      if (text.length > MAX_LEN) {
+        // 太长的一般是内容；只有 Claude 权限提示这种固定句式例外
+        if (text.length > 4000) return null;
+        const hit = translateSentences(text);
+        return hit === null ? null : { text: hit, viaTemplate: false };
+      }
       const t = text.trim();
       if (!t) return null;
-      let out = map.get(t);
+      let out = map.get(t) ?? translateSentences(t) ?? undefined;
       let viaTemplate = false;
       if (out === undefined) {
         for (const [re, fn] of RULES) {
