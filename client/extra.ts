@@ -1,0 +1,8 @@
+// 人工补充的翻译（不会被自动生成的 dictionary.ts 覆盖）。
+// 主要是 Paseo 安装包语言包里没有、但界面上会出现的英文，比如额度插件显示的文字。
+export const EXTRA_EXACT: ReadonlyArray<readonly [string, string]> = [
+  ["Extra usage", "额外用量"],
+];
+export const EXTRA_TEMPLATES: ReadonlyArray<readonly [string, string]> = [
+  ["Weekly · {{name}}", "每周 · {{name}}"],
+];

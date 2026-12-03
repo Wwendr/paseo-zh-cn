@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import { EXACT, TEMPLATES } from "./dictionary";
+import { EXTRA_EXACT, EXTRA_TEMPLATES } from "./extra";
 import { createTranslator, type Translator } from "./translate";
 
 // 只有这里碰网页元素（DOM）。桌面版、网页版 Platform.OS 是 "web"；手机原生 App 直接什么都不做。
@@ -90,7 +91,7 @@ export function startTranslator(): () => void {
     };
   }
 
-  const translator: Translator = createTranslator(EXACT, TEMPLATES);
+  const translator: Translator = createTranslator([...EXACT, ...EXTRA_EXACT], [...TEMPLATES, ...EXTRA_TEMPLATES]);
   const textRecords = new Map<DomNode, TextRecord>();
   const attrRecords = new Map<DomNode, Map<string, TextRecord>>();
   const monoCache = new WeakMap<object, boolean>();

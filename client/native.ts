@@ -1,4 +1,5 @@
 import { EXACT, TEMPLATES } from "./dictionary";
+import { EXTRA_EXACT, EXTRA_TEMPLATES } from "./extra";
 import { createTranslator } from "./translate";
 
 // 手机 App（iOS / Android）用：手机上没有网页元素可改，所以在 App 画界面那一步拦一下——
@@ -43,7 +44,7 @@ export function startNativeTranslator(): () => void {
   const TextInputComp = RN?.TextInput;
   if (!runtime || !TextComp) return () => {};
 
-  const translator = createTranslator(EXACT, TEMPLATES);
+  const translator = createTranslator([...EXACT, ...EXTRA_EXACT], [...TEMPLATES, ...EXTRA_TEMPLATES]);
   const cache = new Map<string, string | null>();
   let errors = 0;
   let stopped = false;
